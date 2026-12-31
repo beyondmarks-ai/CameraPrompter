@@ -28,18 +28,24 @@ class PrompterOverlayService : Service() {
     private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
+    private var tvStaticSpot: TextView? = null
     private var svPrompter: ScrollView? = null
     private var tvPrompterText: TextView? = null
     private var btnPlayPause: Button? = null
 
     private var isPlaying = true
+    private var isStaticMode = true
     private var scrollSpeed = 3
     private var scrollAccumulator = 0f
 
+    private var chunks: List<String> = emptyList()
+    private var chunkIndex = 0
+
     private val handler = Handler(Looper.getMainLooper())
+
     private val scrollRunnable = object : Runnable {
         override fun run() {
-            if (isPlaying && scrollSpeed > 0) {
+            if (!isStaticMode && isPlaying && scrollSpeed > 0) {
                 scrollAccumulator += scrollSpeed * 0.45f
                 if (scrollAccumulator >= 1f) {
                     val px = scrollAccumulator.toInt()
@@ -48,6 +54,22 @@ class PrompterOverlayService : Service() {
                 }
             }
             handler.postDelayed(this, 32L)
+        }
+    }
+
+    private val staticStepRunnable = object : Runnable {
+        override fun run() {
+            if (isStaticMode && isPlaying && chunks.isNotEmpty()) {
+                if (chunkIndex < chunks.size - 1) {
+                    chunkIndex++
+                    tvStaticSpot?.text = chunks[chunkIndex]
+                } else {
+                    isPlaying = false
+                    btnPlayPause?.text = "Play"
+                }
+            }
+            val intervalMs = (1500L - (scrollSpeed.coerceIn(1, 10) * 110L)).coerceAtLeast(350L)
+            handler.postDelayed(this, intervalMs)
         }
     }
 
@@ -62,9 +84,10 @@ class PrompterOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val script = intent?.getStringExtra("script").orEmpty()
         val fontSize = intent?.getIntExtra("fontSize", 16) ?: 16
-        scrollSpeed = intent?.getIntExtra("speed", 3) ?: 3
+        scrollSpeed = (intent?.getIntExtra("speed", 3) ?: 3).coerceAtLeast(1)
         val topOffsetDp = intent?.getIntExtra("topOffsetDp", 8) ?: 8
         val opacityPct = intent?.getIntExtra("opacityPct", 85) ?: 85
+        isStaticMode = intent?.getBooleanExtra("staticMode", true) ?: true
 
         if (overlayView == null) {
             createOverlay(topOffsetDp)
@@ -73,8 +96,21 @@ class PrompterOverlayService : Service() {
             windowManager.updateViewLayout(overlayView, layoutParams)
         }
 
-        tvPrompterText?.text = script
-        tvPrompterText?.textSize = fontSize.toFloat()
+        chunks = buildChunks(script, wordsPerChunk = 3)
+        chunkIndex = 0
+
+        if (isStaticMode) {
+            tvStaticSpot?.visibility = View.VISIBLE
+            svPrompter?.visibility = View.GONE
+            tvStaticSpot?.textSize = fontSize.toFloat()
+            tvStaticSpot?.text = chunks.firstOrNull().orEmpty()
+        } else {
+            tvStaticSpot?.visibility = View.GONE
+            svPrompter?.visibility = View.VISIBLE
+            tvPrompterText?.text = script
+            tvPrompterText?.textSize = fontSize.toFloat()
+            svPrompter?.scrollTo(0, 0)
+        }
 
         val alpha = ((opacityPct.coerceIn(25, 100) / 100f) * 255).toInt()
         overlayView?.findViewById<LinearLayout>(R.id.overlayRoot)
@@ -83,13 +119,26 @@ class PrompterOverlayService : Service() {
         isPlaying = true
         btnPlayPause?.text = "Pause"
         handler.removeCallbacks(scrollRunnable)
-        handler.post(scrollRunnable)
+        handler.removeCallbacks(staticStepRunnable)
+        if (isStaticMode) {
+            val initialDelay = (1500L - (scrollSpeed.coerceIn(1, 10) * 110L)).coerceAtLeast(350L)
+            handler.postDelayed(staticStepRunnable, initialDelay)
+        } else {
+            handler.post(scrollRunnable)
+        }
 
         return START_STICKY
     }
 
+    private fun buildChunks(script: String, wordsPerChunk: Int): List<String> {
+        val words = script.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return listOf("")
+        return words.chunked(wordsPerChunk).map { it.joinToString(" ") }
+    }
+
     private fun createOverlay(topOffsetDp: Int) {
         overlayView = LayoutInflater.from(this).inflate(R.layout.overlay_prompter, null)
+        tvStaticSpot = overlayView?.findViewById(R.id.tvStaticSpot)
         svPrompter = overlayView?.findViewById(R.id.svPrompter)
         tvPrompterText = overlayView?.findViewById(R.id.tvPrompterText)
         btnPlayPause = overlayView?.findViewById(R.id.btnPlayPause)
@@ -102,7 +151,7 @@ class PrompterOverlayService : Service() {
         }
 
         layoutParams = WindowManager.LayoutParams(
-            dpToPx(320),
+            dpToPx(190),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -114,8 +163,30 @@ class PrompterOverlayService : Service() {
         }
 
         btnPlayPause?.setOnClickListener {
+            if (isStaticMode && chunkIndex >= chunks.size - 1 && !isPlaying) {
+                chunkIndex = 0
+                tvStaticSpot?.text = chunks.firstOrNull().orEmpty()
+            }
             isPlaying = !isPlaying
             btnPlayPause?.text = if (isPlaying) "Pause" else "Play"
+        }
+
+        overlayView?.findViewById<Button>(R.id.btnPrev)?.setOnClickListener {
+            if (isStaticMode && chunks.isNotEmpty()) {
+                chunkIndex = (chunkIndex - 1).coerceAtLeast(0)
+                tvStaticSpot?.text = chunks[chunkIndex]
+            } else {
+                svPrompter?.smoothScrollBy(0, -dpToPx(24))
+            }
+        }
+
+        overlayView?.findViewById<Button>(R.id.btnNext)?.setOnClickListener {
+            if (isStaticMode && chunks.isNotEmpty()) {
+                chunkIndex = (chunkIndex + 1).coerceAtMost(chunks.size - 1)
+                tvStaticSpot?.text = chunks[chunkIndex]
+            } else {
+                svPrompter?.smoothScrollBy(0, dpToPx(24))
+            }
         }
 
         overlayView?.findViewById<Button>(R.id.btnSlower)?.setOnClickListener {
@@ -126,15 +197,11 @@ class PrompterOverlayService : Service() {
             scrollSpeed = (scrollSpeed + 1).coerceAtMost(10)
         }
 
-        overlayView?.findViewById<Button>(R.id.btnReset)?.setOnClickListener {
-            svPrompter?.scrollTo(0, 0)
-        }
-
         overlayView?.findViewById<Button>(R.id.btnClose)?.setOnClickListener {
             stopSelf()
         }
 
-        // Allow dragging the overlay vertically/horizontally to align under any camera notch
+        // Allow dragging to align directly under your front camera lens
         var initialX = 0
         var initialY = 0
         var touchX = 0f
@@ -176,7 +243,7 @@ class PrompterOverlayService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("CameraPrompter Active")
-            .setContentText("Floating under front camera")
+            .setContentText("Static eye mode under front camera")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .build()
@@ -190,6 +257,7 @@ class PrompterOverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(scrollRunnable)
+        handler.removeCallbacks(staticStepRunnable)
         overlayView?.let { windowManager.removeView(it) }
         overlayView = null
         super.onDestroy()

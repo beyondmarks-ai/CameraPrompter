@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.switchmaterial.SwitchMaterial
 
 class MainActivity : AppCompatActivity() {
 
@@ -19,6 +20,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbSpeed: SeekBar
     private lateinit var sbTopOffset: SeekBar
     private lateinit var sbOpacity: SeekBar
+    private lateinit var swStaticMode: SwitchMaterial
 
     private lateinit var tvFontSize: TextView
     private lateinit var tvSpeed: TextView
@@ -36,6 +38,7 @@ class MainActivity : AppCompatActivity() {
         sbSpeed = findViewById(R.id.sbSpeed)
         sbTopOffset = findViewById(R.id.sbTopOffset)
         sbOpacity = findViewById(R.id.sbOpacity)
+        swStaticMode = findViewById(R.id.swStaticMode)
 
         tvFontSize = findViewById(R.id.tvFontSize)
         tvSpeed = findViewById(R.id.tvSpeed)
@@ -71,6 +74,7 @@ class MainActivity : AppCompatActivity() {
             putExtra("speed", sbSpeed.progress)
             putExtra("topOffsetDp", sbTopOffset.progress)
             putExtra("opacityPct", 25 + sbOpacity.progress)
+            putExtra("staticMode", swStaticMode.isChecked)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
@@ -93,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         sbSpeed.progress = prefs.getInt("speed", 3)
         sbTopOffset.progress = prefs.getInt("topOffsetDp", 8)
         sbOpacity.progress = prefs.getInt("opacityProgress", 60)
+        swStaticMode.isChecked = prefs.getBoolean("staticMode", true)
         updateLabels()
     }
 
@@ -103,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             .putInt("speed", sbSpeed.progress)
             .putInt("topOffsetDp", sbTopOffset.progress)
             .putInt("opacityProgress", sbOpacity.progress)
+            .putBoolean("staticMode", swStaticMode.isChecked)
             .apply()
     }
 

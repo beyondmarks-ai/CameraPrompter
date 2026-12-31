@@ -114,6 +114,16 @@
             android:max="75"
             android:progress="60" />
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/swStaticMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:checked="true"
+            android:text="Static Eye Mode (2–3 words at fixed spot)"
+            android:textColor="#E2E8F0"
+            android:textSize="13sp" />
+
         <Button
             android:id="@+id/btnStartOverlay"
             android:layout_width="match_parent"
